@@ -179,6 +179,7 @@ async function main() {
   const t1 = performance.now();
   const dense = await reconstructDense(sfm, {
     quality: process.argv[2] || 'standard',
+    method: process.argv[3] || 'imls',
   }, {
     onProgress: (e) => {
       if (e.fraction === undefined) return;

@@ -73,6 +73,11 @@
   .logo svg{width:20px;height:20px;}
   .brand h1{margin:0;font-size:15px;font-weight:650;letter-spacing:.3px;}
   .brand p{margin:1px 0 0;font-size:11.5px;color:var(--muted);}
+  .build-tag{
+    display:inline-block;margin-left:5px;padding:1px 5px;border-radius:5px;
+    font-size:9px;font-weight:600;letter-spacing:.2px;vertical-align:2px;
+    color:var(--accent);background:rgba(110,231,255,.12);border:1px solid rgba(110,231,255,.25);
+  }
 
   .card{
     background:var(--card);
@@ -331,6 +336,33 @@
   }
   .mode-tab:disabled{opacity:.5;cursor:not-allowed;}
 
+  .algo-switch{
+    display:flex;gap:4px;padding:4px;border:1px solid var(--stroke);
+    border-radius:12px;background:rgba(255,255,255,.035);
+  }
+  .algo-btn{
+    flex:1;padding:8px 6px;border-radius:9px;
+    font-size:12px;font-weight:600;color:var(--muted);
+    transition:background .18s,color .18s,box-shadow .18s;
+    white-space:nowrap;
+  }
+  .algo-btn:hover{color:#cbd5e6;background:rgba(255,255,255,.05);}
+  .algo-btn.active{
+    background:linear-gradient(135deg,rgba(110,231,255,.92),rgba(157,180,255,.92) 55%,rgba(139,124,255,.92));
+    color:#06121a;
+    box-shadow:0 8px 20px -10px rgba(110,231,255,.9);
+  }
+  .algo-btn:disabled{opacity:.5;cursor:not-allowed;}
+
+  .compare-box{margin-top:11px;padding-top:10px;border-top:1px solid var(--stroke);}
+  .compare-table{
+    display:grid;grid-template-columns:1.15fr .72fr .72fr .78fr .6fr;gap:4px 7px;
+    font-size:10.5px;color:var(--muted);margin-top:6px;
+  }
+  .compare-table .cell{padding:3px 0;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .compare-table .head{font-weight:600;color:#c2cadb;border-bottom:1px solid var(--stroke);padding-bottom:5px;}
+  .compare-table .active{color:var(--accent);font-weight:600;}
+
   .multi-thumbs{
     display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));
     gap:6px;margin-top:10px;max-height:140px;overflow-y:auto;
@@ -416,7 +448,7 @@
         </svg>
       </div>
       <div>
-        <h1>Pic2Mesh</h1>
+        <h1>Pic2Mesh <span class="build-tag">IMLS v2</span></h1>
         <p>照片 → 可旋转的 3D 模型</p>
       </div>
     </header>
@@ -500,6 +532,14 @@
     <section class="card hidden" id="multiParamsCard">
       <div class="card-title">SfM + MVS 参数</div>
 
+      <div class="field-row" style="margin-top:10px">
+        <label>稠密重建算法</label>
+        <div class="algo-switch" id="methodSwitch" role="group" aria-label="稠密重建算法">
+          <button type="button" class="algo-btn active" data-method="imls">IMLS · 更平滑</button>
+          <button type="button" class="algo-btn" data-method="tsdf">TSDF · 传统</button>
+        </div>
+      </div>
+
       <div class="slider-row">
         <div class="slider-head"><span>匹配窗口</span><b id="valMatchWindow">3</b></div>
         <input type="range" id="rngMatchWindow" min="1" max="6" step="1" value="3" />
@@ -509,7 +549,7 @@
       <div class="field-row">
         <label for="selMvsQuality">稠密重建精度</label>
         <select id="selMvsQuality">
-          <option value="fast">快速 · 体素 112（预览）</option>
+          <option value="fast">快速 · 预览</option>
           <option value="standard" selected>标准 · 体素 128</option>
           <option value="high">精细 · 体素 160（较慢）</option>
         </select>
@@ -520,7 +560,7 @@
       <label class="checkline"><input type="checkbox" id="chkShowSparse" checked /> 显示稀疏点云</label>
 
       <p class="hint" style="margin-top:7px">
-        多视角 SfM 估计相机位姿与稀疏点云；MVS 用平面扫描 + TSDF 融合生成稠密网格。
+        多视角 SfM 估计相机位姿与稀疏点云；MVS 用平面扫描深度图，再以 IMLS-Splatting（默认）或 TSDF 融合生成稠密网格。
       </p>
     </section>
 
@@ -563,6 +603,16 @@
         <div class="stat"><span>稀疏点</span><b id="statSparse">–</b></div>
         <div class="stat"><span>稠密顶点</span><b id="statVerts">–</b></div>
         <div class="stat"><span>三角面</span><b id="statTris">–</b></div>
+        <div class="stat"><span>当前算法</span><b id="statMethod">–</b></div>
+        <div class="stat"><span>深度一致性误差</span><b id="statConsistency">–</b></div>
+      </div>
+      <div id="multiCompare" class="compare-box hidden">
+        <div class="card-title small">算法对比</div>
+        <div id="compareTable" class="compare-table"></div>
+        <p class="field-hint">切换算法保持当前视角；可打开“线框”查看网格密度与平滑度差异。</p>
+        <div class="btn-row">
+          <button id="btnCompareOther" class="btn ghost" disabled>生成另一种算法对比</button>
+        </div>
       </div>
     </section>
 
@@ -608,8 +658,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { reconstruct as sfmReconstruct } from './js/core/sfm.js';
-import { reconstructDense } from './js/core/mvs.js';
+import { reconstructDense } from './js/core/mvs.js?v=20261212d';
 import { focalFromJpegBuffer, focalFromFov } from './js/core/image.js';
+import { cameraCenter } from './js/core/mathx.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -642,11 +693,13 @@ const state = {
 
 const multi = {
   files: [],             // { id, file, name, thumb, width, height, rgba, focal, fovFallback }
-  params: { matchWindow: 3, quality: 'standard', dense: true, showCameras: true, showSparse: true },
+  params: { matchWindow: 3, quality: 'standard', method: 'imls', dense: true, showCameras: true, showSparse: true },
   running: false,
   cancel: false,
   result: null,          // SfM 结果
-  dense: null,           // MVS 结果
+  dense: null,           // 当前显示的 MVS 结果
+  results: {},           // { imls: {dense, seconds}, tsdf: {...} }
+  shownMethod: null,
   sparsePoints: null,
   cameraLines: null,
   mesh: null,
@@ -784,6 +837,9 @@ function setBusy(busy) {
     : '';
   $('cancelRow').classList.toggle('hidden', !(busy && state.mode === 'multi'));
   document.querySelectorAll('.mode-tab').forEach((b) => { b.disabled = busy || multi.running; });
+  document.querySelectorAll('.algo-btn').forEach((b) => { b.disabled = busy || multi.running; });
+  $('btnCompareOther').disabled = busy || multi.running || !multi.result
+    || !!(multi.results.imls && multi.results.tsdf);
 }
 
 function hasInput() {
@@ -1034,6 +1090,7 @@ function setMode(mode) {
   $('multiUploadCard').classList.toggle('hidden', single);
   $('multiParamsCard').classList.toggle('hidden', single);
   $('multiStats').classList.toggle('hidden', single || !multi.result);
+  $('multiCompare').classList.toggle('hidden', single || !(multi.results.imls || multi.results.tsdf));
   $('depthPreviewWrap').classList.toggle('hidden', !single || !state.depthRaw);
 
   modelGroup.visible = single;
@@ -1051,7 +1108,7 @@ function setMode(mode) {
 
   // 显示/隐藏与模式相关的深度预览
   $('fileMeta').classList.toggle('hidden', single ? !state.file : true);
-  $('dropzone').classList.toggle('hidden', single ? !state.file : true);
+  $('dropzone').classList.toggle('hidden', single ? !!state.file : true);
   $('multiCountRow').classList.toggle('hidden', single || !multi.files.length);
   $('multiThumbs').classList.toggle('hidden', single || !multi.files.length);
 
@@ -1236,6 +1293,31 @@ syncRangeFill(rngMatchWindow);
 $('selMvsQuality').addEventListener('change', (e) => {
   multi.params.quality = e.target.value;
 });
+const methodButtons = [...document.querySelectorAll('#methodSwitch .algo-btn')];
+function syncMethodButtons() {
+  const active = multi.shownMethod || multi.params.method;
+  methodButtons.forEach((b) => b.classList.toggle('active', b.dataset.method === active));
+}
+for (const btn of methodButtons) {
+  btn.addEventListener('click', () => {
+    if (multi.running || state.busy) return;
+    const method = btn.dataset.method;
+    multi.params.method = method;
+    syncMethodButtons();
+    const hasDense = !!(multi.results.imls || multi.results.tsdf);
+    if (multi.results[method]) {
+      if (multi.shownMethod !== method) displayDenseResult(method);
+      else updateCompareUI();
+    } else if (hasDense) {
+      // 已有一次稠密结果时，点击另一种算法直接生成并显示，避免“切换无变化”的错觉
+      compareOtherMethod();
+    } else {
+      updateCompareUI();
+    }
+  });
+}
+syncMethodButtons();
+$('btnCompareOther').addEventListener('click', compareOtherMethod);
 $('chkDense').addEventListener('change', (e) => {
   multi.params.dense = e.target.checked;
 });
@@ -1275,10 +1357,17 @@ function clearMultiVisual() {
   multi.meshUnlit = null;
   multi.result = null;
   multi.dense = null;
+  multi.results = {};
+  multi.shownMethod = null;
+  $('multiCompare').classList.add('hidden');
+  $('compareTable').innerHTML = '';
+  $('btnCompareOther').disabled = true;
   $('statCams').textContent = '–';
   $('statSparse').textContent = '–';
   $('statVerts').textContent = '–';
   $('statTris').textContent = '–';
+  $('statMethod').textContent = '–';
+  $('statConsistency').textContent = '–';
   $('multiStats').classList.add('hidden');
   $('hud').classList.remove('show');
   $('empty').classList.toggle('hide', state.mode !== 'multi' ? !!state.modelRoot : false);
@@ -1390,7 +1479,7 @@ function showSparseAndCameras(sfm) {
   frameObject(multiGroup, true);
 }
 
-function showDenseMesh(dense) {
+function showDenseMesh(dense, frame = true) {
   const m = dense.mesh;
   const geo = new THREE.BufferGeometry();
   const col = new Float32Array(m.colors.length);
@@ -1440,7 +1529,7 @@ function showDenseMesh(dense) {
   $('hud').classList.add('show');
   $('btnReset').disabled = false;
   $('btnExport').disabled = false;
-  frameObject(mesh, true);
+  if (frame) frameObject(mesh, true);
 }
 
 function applyMultiDisplay() {
@@ -1472,6 +1561,44 @@ function updateHudFromObject(obj) {
   $('hudTris').textContent = fmt(Math.round(tris));
 }
 
+function computeDepthConsistency(dense) {
+  const mesh = dense.mesh;
+  const maps = dense.depthMaps;
+  if (!mesh || !mesh.normals || !maps || !maps.length) return null;
+  const nv = mesh.positions.length / 3;
+  const step = Math.max(1, Math.floor(nv / 1200));
+  const residuals = [];
+  for (let i = 0; i < nv; i += step) {
+    const px = mesh.positions[i * 3];
+    const py = mesh.positions[i * 3 + 1];
+    const pz = mesh.positions[i * 3 + 2];
+    const nx = mesh.normals[i * 3];
+    const ny = mesh.normals[i * 3 + 1];
+    const nz = mesh.normals[i * 3 + 2];
+    for (const map of maps) {
+      const cam = map.cam;
+      const dx = cam.R[0] * px + cam.R[1] * py + cam.R[2] * pz + cam.t[0];
+      const dy = cam.R[3] * px + cam.R[4] * py + cam.R[5] * pz + cam.t[1];
+      const dz = cam.R[6] * px + cam.R[7] * py + cam.R[8] * pz + cam.t[2];
+      if (dz <= 1e-9) continue;
+      const u = cam.fx * (dx / dz) + cam.cx;
+      const v = cam.fy * (dy / dz) + cam.cy;
+      if (u < 1 || v < 1 || u >= map.w - 1 || v >= map.h - 1) continue;
+      const ctr = cameraCenter(cam.R, cam.t);
+      const vx = ctr[0] - px, vy = ctr[1] - py, vz = ctr[2] - pz;
+      const vl = Math.hypot(vx, vy, vz) || 1;
+      if ((nx * vx + ny * vy + nz * vz) / vl < 0.05) continue;
+      const d = map.depth[Math.round(v) * map.w + Math.round(u)];
+      if (!(d > 0) || dz > d * 1.08) continue;
+      const rel = Math.abs(dz - d) / d;
+      if (rel < 0.15) residuals.push(rel);
+    }
+  }
+  if (residuals.length < 20) return null;
+  residuals.sort((a, b) => a - b);
+  return residuals[residuals.length >> 1] * 100;
+}
+
 function updateMultiStats(sfm, dense) {
   $('multiStats').classList.remove('hidden');
   $('statCams').textContent = String(sfm.cameras.length);
@@ -1479,6 +1606,135 @@ function updateMultiStats(sfm, dense) {
   if (dense) {
     $('statVerts').textContent = fmt(dense.stats.vertices);
     $('statTris').textContent = fmt(dense.stats.triangles);
+    $('statMethod').textContent = multi.shownMethod === 'imls' ? 'IMLS'
+      : (multi.shownMethod === 'tsdf' ? 'TSDF' : '–');
+    const rec = multi.results[multi.shownMethod];
+    $('statConsistency').textContent = rec && rec.consistency != null
+      ? rec.consistency.toFixed(2) + '%'
+      : '–';
+  } else {
+    $('statMethod').textContent = '–';
+    $('statConsistency').textContent = '–';
+  }
+}
+
+function removeDenseVisual() {
+  const mats = new Set();
+  for (const key of ['mesh', 'meshPoints']) {
+    const obj = multi[key];
+    if (!obj) continue;
+    multiGroup.remove(obj);
+    if (obj.material) mats.add(obj.material);
+    if (obj.userData && obj.userData.stdMat) mats.add(obj.userData.stdMat);
+  }
+  if (multi.mesh && multi.mesh.geometry) multi.mesh.geometry.dispose();
+  else if (multi.meshPoints && multi.meshPoints.geometry) multi.meshPoints.geometry.dispose();
+  if (multi.meshUnlit) mats.add(multi.meshUnlit);
+  for (const m of mats) { try { m.dispose(); } catch { /* 已释放 */ } }
+  multi.mesh = null;
+  multi.meshPoints = null;
+  multi.meshUnlit = null;
+}
+
+function displayDenseResult(method) {
+  const record = multi.results[method];
+  if (!record) return false;
+  removeDenseVisual();
+  multi.dense = record.dense;
+  multi.shownMethod = method;
+  showDenseMesh(record.dense, false);
+  updateMultiStats(multi.result, record.dense);
+  syncMethodButtons();
+  updateCompareUI();
+  return true;
+}
+
+function updateCompareUI() {
+  const hasAny = !!(multi.results.imls || multi.results.tsdf);
+  $('multiCompare').classList.toggle('hidden', !hasAny);
+  if (!hasAny) {
+    $('compareTable').innerHTML = '';
+    $('btnCompareOther').disabled = true;
+    return;
+  }
+  const rows = [
+    ['imls', 'IMLS-Splatting'],
+    ['tsdf', 'TSDF'],
+  ];
+  let html = '<div class="cell head">算法</div><div class="cell head">顶点</div>'
+    + '<div class="cell head">三角面</div><div class="cell head">一致性</div><div class="cell head">耗时</div>';
+  for (const [key, label] of rows) {
+    const rec = multi.results[key];
+    const cls = key === multi.shownMethod ? 'cell active' : 'cell';
+    html += `<div class="${cls}">${label}</div>`
+      + `<div class="${cls}">${rec ? fmt(rec.dense.stats.vertices) : '–'}</div>`
+      + `<div class="${cls}">${rec ? fmt(rec.dense.stats.triangles) : '–'}</div>`
+      + `<div class="${cls}">${rec && rec.consistency != null ? rec.consistency.toFixed(2) + '%' : '–'}</div>`
+      + `<div class="${cls}">${rec ? rec.seconds.toFixed(1) + ' s' : '–'}</div>`;
+  }
+  $('compareTable').innerHTML = html;
+  const other = !multi.results.imls ? 'imls' : (!multi.results.tsdf ? 'tsdf' : null);
+  $('btnCompareOther').textContent = other
+    ? `生成 ${other === 'imls' ? 'IMLS' : 'TSDF'} 对比`
+    : '两种算法均已生成';
+  $('btnCompareOther').disabled = !other || !multi.result || state.busy || multi.running;
+}
+
+async function compareOtherMethod() {
+  if (!multi.result || multi.running || state.busy) return;
+  const other = !multi.results.imls ? 'imls' : (!multi.results.tsdf ? 'tsdf' : null);
+  if (!other) return;
+  const ref = multi.results.imls || multi.results.tsdf;
+  const quality = ref ? ref.quality : multi.params.quality;
+
+  multi.running = true;
+  multi.cancel = false;
+  setBusy(true);
+  const t0 = performance.now();
+  try {
+    setStatus(`生成 ${other === 'imls' ? 'IMLS' : 'TSDF'} 对比模型…`, 0.6);
+    const dense = await reconstructDense(multi.result, {
+      quality,
+      method: other,
+    }, {
+      onProgress: (e) => {
+        if (multi.cancel) return;
+        const p = (e.fraction == null) ? 0.6 : 0.6 + e.fraction * 0.4;
+        setStatus(e.message, p);
+      },
+      yieldFn: () => new Promise((r) => setTimeout(r, 0)),
+      shouldCancel: () => multi.cancel,
+    });
+    if (multi.cancel) throw new Error('已取消');
+    multi.results[other] = {
+      dense,
+      seconds: (performance.now() - t0) / 1000,
+      quality,
+      consistency: computeDepthConsistency(dense),
+    };
+    multi.params.method = other;
+    syncMethodButtons();
+    displayDenseResult(other);
+    setStatus(`对比完成 · ${other === 'imls' ? 'IMLS' : 'TSDF'} ${fmt(dense.stats.vertices)} 顶点 / ${fmt(dense.stats.triangles)} 三角面`, 1);
+    toast('对比模型已生成，可在算法对比表中切换查看', 'ok');
+  } catch (err) {
+    console.error(err);
+    if (multi.cancel || (err && err.message === '已取消')) {
+      setStatus('已取消对比', null);
+      toast('已取消对比');
+    } else {
+      setStatus('对比失败：' + (err.message || err), 1, 'error');
+      toast('对比失败：' + (err.message || err), 'error');
+    }
+    if (multi.shownMethod) {
+      multi.params.method = multi.shownMethod;
+      syncMethodButtons();
+    }
+  } finally {
+    multi.running = false;
+    multi.cancel = false;
+    setBusy(false);
+    updateCompareUI();
   }
 }
 
@@ -1489,7 +1745,10 @@ async function generateMulti() {
   multi.cancel = false;
   multi.result = null;
   multi.dense = null;
+  multi.results = {};
+  multi.shownMethod = null;
   clearMultiVisual();
+  updateCompareUI();
   // SfM 阶段默认展示相机与稀疏点；稠密网格生成后再自动隐藏
   multi.params.showSparse = true;
   multi.params.showCameras = true;
@@ -1531,9 +1790,11 @@ async function generateMulti() {
     toast(`SfM 完成：${sfm.stats.registeredCameras} 个相机`, 'ok');
 
     if (multi.params.dense && sfm.cameras.length >= 2) {
-      setStatus('MVS：多视图稠密重建…', 0.6);
+      setStatus(multi.params.method === 'imls' ? 'IMLS-Splatting：多视图稠密重建…' : 'MVS：多视图稠密重建…', 0.6);
+      const tDense = performance.now();
       const dense = await reconstructDense(sfm, {
         quality: multi.params.quality,
+        method: multi.params.method,
       }, {
         onProgress: (e) => {
           if (multi.cancel) return;
@@ -1544,9 +1805,17 @@ async function generateMulti() {
         shouldCancel: hooks.shouldCancel,
       });
       if (multi.cancel) throw new Error('已取消');
+      multi.results[multi.params.method] = {
+        dense,
+        seconds: (performance.now() - tDense) / 1000,
+        quality: multi.params.quality,
+        consistency: computeDepthConsistency(dense),
+      };
       multi.dense = dense;
+      multi.shownMethod = multi.params.method;
       showDenseMesh(dense);
       updateMultiStats(sfm, dense);
+      updateCompareUI();
       toast('稠密网格已生成', 'ok');
     }
 
